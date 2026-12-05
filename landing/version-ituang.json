@@ -1,7 +1,7 @@
 {
-  "version": "2.0.0",
-  "versionCode": 13,
+  "version": "2.0.1",
+  "versionCode": 14,
   "url": "https://github.com/anugerahsurya/Lapor-Yuk/raw/main/landing/download/Ituang.apk",
-  "notes": "Redesign modern bergaya SAVVR, 10 kartu bank & uang tunai dinamis, streak Pixel Capybara & bagikan progres, SplitBill online, cek saldo NFC, dan saran transaksi notifikasi bank.",
-  "sha256": "9c10bab7fef32ad8fec617b2d73c429a72437394fcc0fce803ce93429c772f9d"
+  "notes": "Bebas blokir Play Protect (hapus izin pembaca notifikasi sistem, diganti Deteksi Teks via Tempel & Share ke Ituang), redesign SAVVR, 10 kartu bank & uang tunai dinamis, streak Pixel Capybara, SplitBill online, dan NFC.",
+  "sha256": "d91b446dfc19e124c45b75376fe771d30406a2cd575eda0667321391471e9ac5"
 }
