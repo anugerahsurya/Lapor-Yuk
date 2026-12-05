@@ -1,7 +1,7 @@
 {
-  "version": "1.5.2",
-  "versionCode": 12,
+  "version": "2.0.0",
+  "versionCode": 13,
   "url": "https://github.com/anugerahsurya/Lapor-Yuk/raw/main/landing/download/Ituang.apk",
-  "notes": "Kalender lebih ringkas, pos anggaran dikelompokkan dengan subtotal, dan tombol halaman memiliki ruang di atas navigasi bawah.",
-  "sha256": "b5f77bdfb4d79713e6b843bdcc9c3ad5cedb3f9077624ba16b9e0db13445c45f"
+  "notes": "Redesign modern bergaya SAVVR, 10 kartu bank & uang tunai dinamis, streak Pixel Capybara & bagikan progres, SplitBill online, cek saldo NFC, dan saran transaksi notifikasi bank.",
+  "sha256": "9c10bab7fef32ad8fec617b2d73c429a72437394fcc0fce803ce93429c772f9d"
 }
