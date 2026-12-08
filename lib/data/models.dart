@@ -24,6 +24,9 @@ class Evidence {
     this.address,
     this.author,
     this.mirrored = false,
+    this.stampBrand = true,
+    this.stampName = true,
+    this.landscape = false,
     required this.capturedAt,
   });
 
@@ -48,6 +51,11 @@ class Evidence {
 
   /// Front-camera shot flipped to match the (mirrored) preview.
   final bool mirrored;
+
+  /// Timestamp watermark flags (used if offline capture is re-stamped later).
+  final bool stampBrand;
+  final bool stampName;
+  final bool landscape;
   final DateTime capturedAt;
 
   bool get isImage => kind != EvidenceKind.pdf;
@@ -75,6 +83,9 @@ class Evidence {
     address: address ?? this.address,
     author: author,
     mirrored: mirrored,
+    stampBrand: stampBrand,
+    stampName: stampName,
+    landscape: landscape,
     capturedAt: capturedAt,
   );
 
@@ -92,6 +103,9 @@ class Evidence {
     'address': address,
     'author': author,
     'mirrored': mirrored ? 1 : 0,
+    'stamp_brand': stampBrand ? 1 : 0,
+    'stamp_name': stampName ? 1 : 0,
+    'landscape': landscape ? 1 : 0,
     'captured_at': capturedAt.toIso8601String(),
   };
 
@@ -109,6 +123,9 @@ class Evidence {
     address: r['address'] as String?,
     author: r['author'] as String?,
     mirrored: (r['mirrored'] as int? ?? 0) == 1,
+    stampBrand: (r['stamp_brand'] as int? ?? 1) == 1,
+    stampName: (r['stamp_name'] as int? ?? 1) == 1,
+    landscape: (r['landscape'] as int? ?? 0) == 1,
     capturedAt: DateTime.parse(r['captured_at'] as String),
   );
 }

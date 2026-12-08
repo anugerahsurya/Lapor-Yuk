@@ -1,6 +1,6 @@
 {
-  "versionCode": 2009,
-  "versionName": "1.7.0",
+  "versionCode": 2010,
+  "versionName": "1.8.0",
   "url": "https://github.com/anugerahsurya/Lapor-Yuk/raw/main/landing/download/LaporYuk.apk",
-  "notes": "Video kenalan 30 detik tentang semua fitur Lapor Yuk, bisa ditonton dari Beranda."
+  "notes": "Opsi tampilkan/sembunyikan tulisan Lapor Yuk & nama pada timestamp, tata letak landscape otomatis, serta impor foto kamera HP ber-timestamp dari metadata EXIF."
 }

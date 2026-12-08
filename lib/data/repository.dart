@@ -39,12 +39,17 @@ class Repository {
   static Future<Repository> open(StorageService storage) async {
     final db = await openDatabase(
       p.join(await getDatabasesPath(), 'lapor_sur.db'),
-      version: 4,
+      version: 5,
       onConfigure: (db) => db.execute('PRAGMA foreign_keys = ON'),
       onUpgrade: (db, from, _) async {
         if (from < 2) await db.execute('ALTER TABLE evidences ADD COLUMN mirrored INTEGER NOT NULL DEFAULT 0');
         if (from < 3) await db.execute(_todoTable);
         if (from < 4) await db.execute(_driveTable);
+        if (from < 5) {
+          await db.execute('ALTER TABLE evidences ADD COLUMN stamp_brand INTEGER NOT NULL DEFAULT 1');
+          await db.execute('ALTER TABLE evidences ADD COLUMN stamp_name INTEGER NOT NULL DEFAULT 1');
+          await db.execute('ALTER TABLE evidences ADD COLUMN landscape INTEGER NOT NULL DEFAULT 0');
+        }
       },
       onCreate: (db, _) async {
         await db.execute('''
@@ -70,6 +75,9 @@ class Repository {
             address TEXT,
             author TEXT,
             mirrored INTEGER NOT NULL DEFAULT 0,
+            stamp_brand INTEGER NOT NULL DEFAULT 1,
+            stamp_name INTEGER NOT NULL DEFAULT 1,
+            landscape INTEGER NOT NULL DEFAULT 0,
             captured_at TEXT NOT NULL
           )''');
         await db.execute('CREATE INDEX idx_act_dates ON activities(start_date, end_date)');

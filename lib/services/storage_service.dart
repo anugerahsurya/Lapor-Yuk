@@ -42,6 +42,64 @@ abstract final class Native {
     'lng': lng,
     'timeMillis': time?.millisecondsSinceEpoch,
   });
+
+  static Future<ExifMeta> readExif(String path) async {
+    try {
+      final raw = await _ch.invokeMapMethod<String, dynamic>('readExif', {'path': path});
+      if (raw == null) return const ExifMeta();
+      return ExifMeta(
+        lat: (raw['lat'] as num?)?.toDouble(),
+        lng: (raw['lng'] as num?)?.toDouble(),
+        accuracy: (raw['accuracy'] as num?)?.toDouble(),
+        dateTime: parseExifDateTime(raw['dateTime'] as String?),
+      );
+    } catch (_) {
+      return const ExifMeta();
+    }
+  }
+}
+
+class ExifMeta {
+  const ExifMeta({this.lat, this.lng, this.accuracy, this.dateTime});
+  final double? lat;
+  final double? lng;
+  final double? accuracy;
+  final DateTime? dateTime;
+}
+
+DateTime? parseExifDateTime(String? raw) {
+  if (raw == null) return null;
+  final m = RegExp(r'^(\d{4})[:\-](\d{2})[:\-](\d{2})[T ](\d{2}):(\d{2}):(\d{2})').firstMatch(raw.trim());
+  if (m == null) return null;
+  return _validDateTime(
+    int.parse(m.group(1)!),
+    int.parse(m.group(2)!),
+    int.parse(m.group(3)!),
+    int.parse(m.group(4)!),
+    int.parse(m.group(5)!),
+    int.parse(m.group(6)!),
+  );
+}
+
+DateTime? parseFilenameDateTime(String name) {
+  final m = RegExp(r'(?:^|\D)(20\d{2})(\d{2})(\d{2})[_-](\d{2})(\d{2})(\d{2})(?:\d{3})?(?:\D|$)').firstMatch(name);
+  if (m == null) return null;
+  return _validDateTime(
+    int.parse(m.group(1)!),
+    int.parse(m.group(2)!),
+    int.parse(m.group(3)!),
+    int.parse(m.group(4)!),
+    int.parse(m.group(5)!),
+    int.parse(m.group(6)!),
+  );
+}
+
+DateTime? _validDateTime(int year, int month, int day, int hour, int minute, int second) {
+  if (year < 2000 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59) return null;
+  final dt = DateTime(year, month, day, hour, minute, second);
+  if (dt.year != year || dt.month != month || dt.day != day) return null;
+  return dt;
 }
 
 /// Where files live:

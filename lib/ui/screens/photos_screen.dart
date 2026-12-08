@@ -9,6 +9,7 @@ import '../../core/dates.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
+import '../sheets/import_stamp_sheet.dart';
 import '../widgets/activity_card.dart';
 import '../widgets/common.dart';
 import 'camera_screen.dart';
@@ -19,6 +20,13 @@ import 'form_screen.dart';
 /// from each activity, grouped by capture date.
 class PhotosScreen extends ConsumerWidget {
   const PhotosScreen({super.key});
+
+  Future<void> _import(BuildContext context, WidgetRef ref) async {
+    final saved = await importPhotosWithStamp(context, ref, saveToLoose: true);
+    if (saved != null && saved.isNotEmpty && context.mounted) {
+      toast(context, '${saved.length} foto ber-timestamp tersimpan');
+    }
+  }
 
   Future<void> _actions(BuildContext context, WidgetRef ref, GalleryPhoto g) async {
     final e = g.evidence;
@@ -153,7 +161,14 @@ class PhotosScreen extends ConsumerWidget {
         centerTitle: true,
         actions: [
           IconBtn(
+            icon: Icons.add_photo_alternate_rounded,
+            tooltip: 'Impor foto ber-timestamp',
+            onTap: () => _import(context, ref),
+          ),
+          const SizedBox(width: 8),
+          IconBtn(
             icon: Icons.photo_camera_rounded,
+            tooltip: 'Kamera cepat',
             bg: context.c.brand,
             color: context.c.onBrand,
             onTap: () => Navigator.of(context).push(softRoute(const CameraScreen(quick: true))),
@@ -162,11 +177,17 @@ class PhotosScreen extends ConsumerWidget {
         ],
       ),
       body: photos.isEmpty
-          ? const Center(
+          ? Center(
               child: EmptyState(
                 icon: Icons.photo_camera_back_outlined,
                 title: 'Belum ada foto',
-                message: 'Foto dari Kamera cepat dan bukti gambar kegiatan muncul di sini.',
+                message: 'Foto dari Kamera cepat, impor kamera HP ber-timestamp, dan bukti gambar kegiatan muncul di sini.',
+                action: AppButton(
+                  label: 'Impor foto kamera HP',
+                  icon: Icons.add_photo_alternate_rounded,
+                  style: BtnStyle.tonal,
+                  onTap: () => _import(context, ref),
+                ),
               ),
             )
           : ListView(

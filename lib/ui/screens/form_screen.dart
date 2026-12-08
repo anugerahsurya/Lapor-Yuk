@@ -4,15 +4,14 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:open_filex/open_filex.dart';
-import 'package:path/path.dart' as p;
 
 import '../../core/dates.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
 import '../../state/providers.dart';
 import '../sheets/date_sheet.dart';
+import '../sheets/import_stamp_sheet.dart';
 import '../widgets/common.dart';
 import 'camera_screen.dart';
 import 'photos_screen.dart';
@@ -100,16 +99,12 @@ class _FormScreenState extends ConsumerState<FormScreen> {
   }
 
   Future<void> _addGallery() async {
-    final picked = await ImagePicker().pickMultiImage();
-    if (picked.isEmpty) return;
-    final storage = ref.read(repoProvider).storage;
-    for (final x in picked) {
-      final ext = p.extension(x.path).replaceFirst('.', '').toLowerCase();
-      final dest = storage.newStagingPath(ext.isEmpty ? 'jpg' : ext);
-      await x.saveTo(dest);
-      _evidences.add(Evidence(kind: EvidenceKind.image, name: x.name, masterPath: dest, capturedAt: DateTime.now()));
-    }
-    setState(() => _dirty = true);
+    final added = await importPhotosWithStamp(context, ref, allowRaw: true);
+    if (added == null || added.isEmpty || !mounted) return;
+    setState(() {
+      _evidences.addAll(added);
+      _dirty = true;
+    });
   }
 
   Future<void> _addPdf() async {

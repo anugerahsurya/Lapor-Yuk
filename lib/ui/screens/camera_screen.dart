@@ -36,6 +36,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
   String? _error;
   bool _busy = false;
   bool _flashFx = false;
+  bool _landscapeFrame = false;
   int _saved = 0;
   String? _lastShot;
 
@@ -51,6 +52,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    SystemChrome.setPreferredOrientations([
+      DeviceOrientation.portraitUp,
+      DeviceOrientation.landscapeLeft,
+      DeviceOrientation.landscapeRight,
+    ]);
     _clock = Timer.periodic(const Duration(seconds: 1), (_) => setState(() => _now = DateTime.now()));
     _initCamera();
     _initLocation();
@@ -59,6 +65,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _clock?.cancel();
     _posSub?.cancel();
@@ -125,16 +132,18 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     });
   }
 
-  StampData _stamp(DateTime t) => StampData(
-    name: ref.read(settingsProvider).profile.name,
+  StampData _stamp(DateTime t, AppSettings s) => StampData(
+    name: s.profile.name,
     time: t,
     lat: _pos?.latitude,
     lng: _pos?.longitude,
     accuracy: _pos?.accuracy,
     address: _address,
+    showBrand: s.stampShowBrand,
+    showName: s.stampShowName,
   );
 
-  Future<void> _shoot() async {
+  Future<void> _shoot(bool isLandscape) async {
     final cam = _cam;
     if (cam == null || !cam.value.isInitialized || _busy) return;
     HapticFeedback.mediumImpact();
@@ -152,9 +161,15 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
       try {
         await File(shot.path).delete();
       } catch (_) {}
-      final data = _stamp(t);
+      final data = _stamp(t, ref.read(settingsProvider));
       final mirror = cam.description.lensDirection == CameraLensDirection.front;
-      final out = await renderStamped(rawPath: raw, outPath: storage.newStagingPath('jpg'), data: data, mirror: mirror);
+      final out = await renderStamped(
+        rawPath: raw,
+        outPath: storage.newStagingPath('jpg'),
+        data: data,
+        mirror: mirror,
+        landscape: isLandscape,
+      );
       final keepRaw = data.address == null && data.lat != null;
       if (!keepRaw) await File(raw).delete();
       final ev = Evidence(
@@ -168,6 +183,9 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
         address: data.address,
         author: data.name,
         mirrored: mirror,
+        stampBrand: data.showBrand,
+        stampName: data.showName,
+        landscape: isLandscape,
         capturedAt: t,
       );
       if (!mounted) return;
@@ -209,9 +227,108 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     _start(_cams[_camIndex]);
   }
 
+  Widget _flashButton() => _Round(
+    icon: switch (_flash) {
+      FlashMode.auto => Icons.flash_auto_rounded,
+      FlashMode.always => Icons.flash_on_rounded,
+      _ => Icons.flash_off_rounded,
+    },
+    onTap: _toggleFlash,
+  );
+
+  Widget _switchButton() => _Round(icon: Icons.cameraswitch_rounded, onTap: _cams.length > 1 ? _switch : null);
+
+  Widget _lastShotThumb() => SizedBox(
+    width: 48,
+    height: 48,
+    child: AnimatedSwitcher(
+      duration: Motion.base,
+      transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
+      child: _lastShot == null
+          ? const SizedBox.shrink()
+          : Pressable(
+              key: ValueKey(_lastShot),
+              onTap: () => Navigator.pop(context),
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white, width: 2),
+                  image: DecorationImage(
+                    image: ResizeImage(FileImage(File(_lastShot!)), width: 150),
+                    fit: BoxFit.cover,
+                  ),
+                ),
+              ),
+            ),
+    ),
+  );
+
+  Widget _shutterButton(bool isLandscape) => Pressable(
+    onTap: _busy ? null : () => _shoot(isLandscape),
+    scale: .88,
+    haptic: false,
+    child: AnimatedContainer(
+      duration: Motion.base,
+      width: 78,
+      height: 78,
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 4),
+      ),
+      child: AnimatedContainer(
+        duration: Motion.base,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: _busy ? const Color(0xFF2F5FEA) : Colors.white,
+        ),
+        child: _busy
+            ? const Padding(
+                padding: EdgeInsets.all(22),
+                child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+              )
+            : null,
+      ),
+    ),
+  );
+
+  Widget _stampChips(AppSettings s, {required bool uiLandscape}) {
+    final notifier = ref.read(settingsProvider.notifier);
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      alignment: WrapAlignment.center,
+      children: [
+        _StampChip(
+          icon: s.stampShowBrand ? Icons.verified_rounded : Icons.verified_outlined,
+          label: 'Lapor Yuk',
+          active: s.stampShowBrand,
+          onTap: () => notifier.setStamp(showBrand: !s.stampShowBrand),
+        ),
+        _StampChip(
+          icon: s.stampShowName ? Icons.person_rounded : Icons.person_outline_rounded,
+          label: 'Nama',
+          active: s.stampShowName,
+          onTap: () => notifier.setStamp(showName: !s.stampShowName),
+        ),
+        if (!uiLandscape)
+          _StampChip(
+            icon: _landscapeFrame ? Icons.crop_landscape_rounded : Icons.crop_portrait_rounded,
+            label: _landscapeFrame ? '4:3' : '3:4',
+            active: _landscapeFrame,
+            onTap: () => setState(() => _landscapeFrame = !_landscapeFrame),
+          ),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final cam = _cam;
+    final s = ref.watch(settingsProvider);
+    final uiLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final isLandscape = uiLandscape || _landscapeFrame;
+
     Widget preview;
     if (_error != null) {
       preview = Center(
@@ -225,143 +342,160 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
         ),
       );
     } else if (cam != null && cam.value.isInitialized) {
-      preview = Stack(
-        fit: StackFit.expand,
-        children: [
-          // Sensor frame scaled to cover the 3:4 window (the saved photo is
-          // cropped the same way).
-          FittedBox(
-            fit: BoxFit.cover,
-            clipBehavior: Clip.hardEdge,
-            child: SizedBox(width: 300, height: 300 * cam.value.aspectRatio, child: CameraPreview(cam)),
-          ),
-          // Live stamp – same painter as the saved photo.
-          CustomPaint(painter: _StampPainter(_stamp(_now))),
-          IgnorePointer(
-            child: AnimatedOpacity(
-              opacity: _flashFx ? 1 : 0,
-              duration: const Duration(milliseconds: 100),
-              child: const ColoredBox(color: Colors.white),
-            ),
-          ),
-        ],
+      preview = ValueListenableBuilder<CameraValue>(
+        valueListenable: cam,
+        builder: (_, val, _) {
+          final camLandscape = val.deviceOrientation == DeviceOrientation.landscapeLeft ||
+              val.deviceOrientation == DeviceOrientation.landscapeRight;
+          final previewAspect = camLandscape ? val.aspectRatio : (1 / val.aspectRatio);
+          return Stack(
+            fit: StackFit.expand,
+            children: [
+              // Sensor frame scaled to cover the 3:4 or 4:3 window (the saved
+              // photo is cropped the same way).
+              FittedBox(
+                fit: BoxFit.cover,
+                clipBehavior: Clip.hardEdge,
+                child: SizedBox(width: 300 * previewAspect, height: 300, child: CameraPreview(cam)),
+              ),
+              // Live stamp – same painter as the saved photo.
+              CustomPaint(painter: _StampPainter(_stamp(_now, s))),
+              IgnorePointer(
+                child: AnimatedOpacity(
+                  opacity: _flashFx ? 1 : 0,
+                  duration: const Duration(milliseconds: 100),
+                  child: const ColoredBox(color: Colors.white),
+                ),
+              ),
+            ],
+          );
+        },
       );
     } else {
       preview = const Center(child: CircularProgressIndicator(color: Colors.white));
     }
 
+    final frameRatio = isLandscape ? 4 / 3 : 3 / 4;
+    final modeText = widget.quick
+        ? (_saved == 0 ? 'KAMERA CEPAT' : 'KAMERA CEPAT · $_saved FOTO')
+        : 'FOTO BUKTI DUKUNG';
+    final ratioLabel = isLandscape ? '4:3 LANDSCAPE' : '3:4';
+
+    final viewfinder = ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: AspectRatio(
+        aspectRatio: frameRatio,
+        child: ColoredBox(color: const Color(0xFF0B0B0B), child: preview),
+      ),
+    );
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
-              child: Row(
+        child: uiLandscape
+            ? Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                child: Row(
+                  children: [
+                    SizedBox(
+                      width: 56,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          _Round(icon: Icons.close_rounded, onTap: () => Navigator.pop(context)),
+                          _flashButton(),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: Center(
+                        child: Stack(
+                          alignment: Alignment.topCenter,
+                          children: [
+                            viewfinder,
+                            Positioned(
+                              top: 10,
+                              child: _LocPill(pos: _pos, address: _address, denied: _locDenied),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 154,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children: [_lastShotThumb(), _switchButton()],
+                          ),
+                          _shutterButton(isLandscape),
+                          Column(
+                            children: [
+                              _stampChips(s, uiLandscape: true),
+                              const SizedBox(height: 8),
+                              Text(
+                                ratioLabel,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: kFont,
+                                  fontSize: 10,
+                                  letterSpacing: 1.1,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white.withValues(alpha: .6),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              )
+            : Column(
                 children: [
-                  _Round(icon: Icons.close_rounded, onTap: () => Navigator.pop(context)),
-                  const Spacer(),
-                  _LocPill(pos: _pos, address: _address, denied: _locDenied),
-                  const Spacer(),
-                  _Round(
-                    icon: switch (_flash) {
-                      FlashMode.auto => Icons.flash_auto_rounded,
-                      FlashMode.always => Icons.flash_on_rounded,
-                      _ => Icons.flash_off_rounded,
-                    },
-                    onTap: _toggleFlash,
-                  ),
-                ],
-              ),
-            ),
-            ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: AspectRatio(
-                aspectRatio: 3 / 4,
-                child: ColoredBox(color: const Color(0xFF0B0B0B), child: preview),
-              ),
-            ),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    widget.quick
-                        ? (_saved == 0 ? 'KAMERA CEPAT · 3:4' : 'KAMERA CEPAT · $_saved FOTO TERSIMPAN')
-                        : 'FOTO BUKTI DUKUNG · 3:4',
-                    style: TextStyle(
-                      fontFamily: kFont,
-                      fontSize: 11,
-                      letterSpacing: 1.2,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white.withValues(alpha: .6),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+                    child: Row(
+                      children: [
+                        _Round(icon: Icons.close_rounded, onTap: () => Navigator.pop(context)),
+                        const Spacer(),
+                        _LocPill(pos: _pos, address: _address, denied: _locDenied),
+                        const Spacer(),
+                        _flashButton(),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                    children: [
-                      // Last quick shot (tap = done), or a spacer.
-                      SizedBox(
-                        width: 48,
-                        height: 48,
-                        child: AnimatedSwitcher(
-                          duration: Motion.base,
-                          transitionBuilder: (c, a) => ScaleTransition(scale: a, child: c),
-                          child: _lastShot == null
-                              ? const SizedBox.shrink()
-                              : Pressable(
-                                  key: ValueKey(_lastShot),
-                                  onTap: () => Navigator.pop(context),
-                                  child: Container(
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: Colors.white, width: 2),
-                                      image: DecorationImage(
-                                        image: ResizeImage(FileImage(File(_lastShot!)), width: 150),
-                                        fit: BoxFit.cover,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      ),
-                      Pressable(
-                        onTap: _busy ? null : _shoot,
-                        scale: .88,
-                        haptic: false,
-                        child: AnimatedContainer(
-                          duration: Motion.base,
-                          width: 78,
-                          height: 78,
-                          padding: const EdgeInsets.all(5),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 4),
-                          ),
-                          child: AnimatedContainer(
-                            duration: Motion.base,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: _busy ? const Color(0xFF2F5FEA) : Colors.white,
-                            ),
-                            child: _busy
-                                ? const Padding(
-                                    padding: EdgeInsets.all(22),
-                                    child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-                                  )
-                                : null,
+                  Expanded(child: Center(child: viewfinder)),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 18),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '$modeText · $ratioLabel',
+                          style: TextStyle(
+                            fontFamily: kFont,
+                            fontSize: 11,
+                            letterSpacing: 1.2,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white.withValues(alpha: .6),
                           ),
                         ),
-                      ),
-                      _Round(icon: Icons.cameraswitch_rounded, onTap: _cams.length > 1 ? _switch : null),
-                    ],
+                        const SizedBox(height: 10),
+                        _stampChips(s, uiLandscape: false),
+                        const SizedBox(height: 14),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: [_lastShotThumb(), _shutterButton(isLandscape), _switchButton()],
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -376,7 +510,57 @@ class _StampPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_StampPainter old) =>
-      old.data.time.second != data.time.second || old.data.lat != data.lat || old.data.address != data.address;
+      old.data.time.second != data.time.second ||
+      old.data.lat != data.lat ||
+      old.data.lng != data.lng ||
+      old.data.accuracy != data.accuracy ||
+      old.data.address != data.address ||
+      old.data.name != data.name ||
+      old.data.showBrand != data.showBrand ||
+      old.data.showName != data.showName;
+}
+
+class _StampChip extends StatelessWidget {
+  const _StampChip({required this.icon, required this.label, required this.active, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    const accent = Color(0xFFF2B35A);
+    return Pressable(
+      onTap: onTap,
+      scale: .92,
+      child: AnimatedContainer(
+        duration: Motion.fast,
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: active ? Colors.white.withValues(alpha: .16) : Colors.white.withValues(alpha: .06),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: active ? accent.withValues(alpha: .85) : Colors.white.withValues(alpha: .16)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 14, color: active ? accent : Colors.white54),
+            const SizedBox(width: 5),
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: kFont,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: active ? Colors.white : Colors.white54,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _Round extends StatelessWidget {
@@ -438,6 +622,8 @@ class _Review extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final uiLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final btnHeight = uiLandscape ? 44.0 : 52.0;
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
@@ -447,14 +633,14 @@ class _Review extends StatelessWidget {
               child: InteractiveViewer(child: Center(child: Image.file(File(path)))),
             ),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+              padding: EdgeInsets.fromLTRB(20, uiLandscape ? 8 : 12, 20, uiLandscape ? 10 : 16),
               child: Row(
                 children: [
                   Expanded(
                     child: Pressable(
                       onTap: () => Navigator.pop(context, false),
                       child: Container(
-                        height: 52,
+                        height: btnHeight,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           border: Border.all(color: Colors.white24),
@@ -472,7 +658,7 @@ class _Review extends StatelessWidget {
                     child: Pressable(
                       onTap: () => Navigator.pop(context, true),
                       child: Container(
-                        height: 52,
+                        height: btnHeight,
                         alignment: Alignment.center,
                         decoration: BoxDecoration(
                           color: const Color(0xFF2F5FEA),

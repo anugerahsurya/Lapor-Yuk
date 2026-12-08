@@ -6,6 +6,7 @@ import '../../core/dates.dart';
 import '../../core/theme.dart';
 import '../../services/reminder_service.dart';
 import '../../state/providers.dart';
+import '../sheets/import_stamp_sheet.dart';
 import '../sheets/todo_sheet.dart';
 import '../widgets/common.dart';
 import '../widgets/floating_nav.dart';
@@ -142,6 +143,19 @@ class _ShellState extends ConsumerState<Shell> {
                   'Kamera cepat',
                   'Foto ber-watermark, lampirkan nanti',
                   () => Navigator.of(context).push(softRoute(const CameraScreen(quick: true))),
+                ),
+                const SizedBox(height: 10),
+                action(
+                  3,
+                  Icons.add_photo_alternate_rounded,
+                  'Impor foto kamera',
+                  'Pasang timestamp dari metadata kamera HP',
+                  () async {
+                    final saved = await importPhotosWithStamp(context, ref, saveToLoose: true);
+                    if (saved != null && saved.isNotEmpty && mounted) {
+                      toast(context, '${saved.length} foto ber-timestamp tersimpan');
+                    }
+                  },
                 ),
               ],
             ),

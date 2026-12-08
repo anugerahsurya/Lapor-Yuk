@@ -1,12 +1,16 @@
 import 'dart:io';
 import 'dart:typed_data';
+import 'dart:ui' as ui;
 
+import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lapor_sur/core/dates.dart';
 import 'package:lapor_sur/core/quotes.dart';
 import 'package:lapor_sur/core/sky.dart';
 import 'package:lapor_sur/data/models.dart';
 import 'package:lapor_sur/services/rekap_pdf.dart';
+import 'package:lapor_sur/services/storage_service.dart';
+import 'package:lapor_sur/services/watermark.dart';
 import 'package:lapor_sur/ui/sheets/todo_sheet.dart' show nextWorkday;
 
 void main() {
@@ -125,5 +129,89 @@ void main() {
     File('${out.path}/Rekap_CKP_2026-09.pdf').writeAsBytesSync(bytes);
     // ignore: avoid_print
     print('PDF: ${out.path}/Rekap_CKP_2026-09.pdf');
+  });
+
+  group('stamp & evidence options', () {
+    test('Evidence serializes and restores stamp options with safe legacy defaults', () {
+      final ev = Evidence(
+        id: 7,
+        kind: EvidenceKind.camera,
+        name: 'Foto 10.00',
+        masterPath: '/tmp/a.jpg',
+        author: 'Budi',
+        stampBrand: false,
+        stampName: false,
+        landscape: true,
+        capturedAt: DateTime(2026, 12, 8, 10, 0),
+      );
+      final row = ev.toRow();
+      expect(row['stamp_brand'], 0);
+      expect(row['stamp_name'], 0);
+      expect(row['landscape'], 1);
+
+      final restored = Evidence.fromRow(row);
+      expect(restored.stampBrand, isFalse);
+      expect(restored.stampName, isFalse);
+      expect(restored.landscape, isTrue);
+
+      final legacy = Evidence.fromRow({
+        'id': 1,
+        'activity_id': null,
+        'kind': 'camera',
+        'name': 'Foto',
+        'master_path': '/tmp/old.jpg',
+        'captured_at': '2026-10-09T08:00:00.000',
+      });
+      expect(legacy.stampBrand, isTrue);
+      expect(legacy.stampName, isTrue);
+      expect(legacy.landscape, isFalse);
+    });
+
+    test('paintStamp renders cleanly in portrait and landscape with optional brand and name', () async {
+      final sizes = [const Size(360, 480), const Size(480, 360), const Size(640, 360)];
+      final configs = [
+        (brand: true, name: true, user: 'Anugerah Surya'),
+        (brand: false, name: true, user: 'Anugerah Surya'),
+        (brand: true, name: false, user: 'Anugerah Surya'),
+        (brand: false, name: false, user: 'Anugerah Surya'),
+        (brand: true, name: true, user: ''),
+      ];
+      for (final sz in sizes) {
+        for (final cfg in configs) {
+          final rec = ui.PictureRecorder();
+          final canvas = Canvas(rec);
+          paintStamp(
+            canvas,
+            sz,
+            StampData(
+              name: cfg.user,
+              time: DateTime(2026, 12, 8, 10, 38),
+              lat: -0.9471,
+              lng: 100.4172,
+              accuracy: 8,
+              address: 'Jl. Khatib Sulaiman No. 1, Padang',
+              showBrand: cfg.brand,
+              showName: cfg.name,
+            ),
+          );
+          final img = await rec.endRecording().toImage(sz.width.round(), sz.height.round());
+          expect(img.width, sz.width.round());
+          expect(img.height, sz.height.round());
+          img.dispose();
+        }
+      }
+    });
+
+    test('parses EXIF and camera filename timestamps cleanly', () {
+      expect(parseExifDateTime('2026:12:08 11:30:45'), DateTime(2026, 12, 8, 11, 30, 45));
+      expect(parseExifDateTime('2026-12-08T07:05:09'), DateTime(2026, 12, 8, 7, 5, 9));
+      expect(parseExifDateTime('0000:00:00 00:00:00'), isNull);
+      expect(parseExifDateTime('invalid'), isNull);
+
+      expect(parseFilenameDateTime('IMG_20261208_113045.jpg'), DateTime(2026, 12, 8, 11, 30, 45));
+      expect(parseFilenameDateTime('PXL_20261208_043045123.jpg'), DateTime(2026, 12, 8, 4, 30, 45));
+      expect(parseFilenameDateTime('20261208_140500_001.jpg'), DateTime(2026, 12, 8, 14, 5, 0));
+      expect(parseFilenameDateTime('random_photo.jpg'), isNull);
+    });
   });
 }

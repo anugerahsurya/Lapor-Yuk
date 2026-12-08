@@ -35,6 +35,8 @@ class AppSettings {
     this.scheme = AccentScheme.royal,
     this.reminderOn = true,
     this.reminderMinutes = 16 * 60,
+    this.stampShowBrand = true,
+    this.stampShowName = true,
   });
 
   final Profile profile;
@@ -51,6 +53,10 @@ class AppSettings {
   final bool reminderOn;
   final int reminderMinutes;
 
+  /// Camera timestamp watermark options.
+  final bool stampShowBrand;
+  final bool stampShowName;
+
   AppSettings copyWith({
     Profile? profile,
     ThemePref? themePref,
@@ -60,6 +66,8 @@ class AppSettings {
     AccentScheme? scheme,
     bool? reminderOn,
     int? reminderMinutes,
+    bool? stampShowBrand,
+    bool? stampShowName,
   }) => AppSettings(
     profile: profile ?? this.profile,
     themePref: themePref ?? this.themePref,
@@ -69,6 +77,8 @@ class AppSettings {
     scheme: scheme ?? this.scheme,
     reminderOn: reminderOn ?? this.reminderOn,
     reminderMinutes: reminderMinutes ?? this.reminderMinutes,
+    stampShowBrand: stampShowBrand ?? this.stampShowBrand,
+    stampShowName: stampShowName ?? this.stampShowName,
   );
 }
 
@@ -87,6 +97,8 @@ class SettingsNotifier extends Notifier<AppSettings> {
       scheme: AccentScheme.values.byName(_p.getString('scheme') ?? 'royal'),
       reminderOn: _p.getBool('reminderOn') ?? true,
       reminderMinutes: _p.getInt('reminderMinutes') ?? 16 * 60,
+      stampShowBrand: _p.getBool('stampShowBrand') ?? true,
+      stampShowName: _p.getBool('stampShowName') ?? true,
     );
   }
 
@@ -104,6 +116,12 @@ class SettingsNotifier extends Notifier<AppSettings> {
     if (on != null) _p.setBool('reminderOn', on);
     if (minutes != null) _p.setInt('reminderMinutes', minutes);
     state = state.copyWith(reminderOn: on, reminderMinutes: minutes);
+  }
+
+  void setStamp({bool? showBrand, bool? showName}) {
+    if (showBrand != null) _p.setBool('stampShowBrand', showBrand);
+    if (showName != null) _p.setBool('stampShowName', showName);
+    state = state.copyWith(stampShowBrand: showBrand, stampShowName: showName);
   }
 
   void setScheme(AccentScheme s) {
@@ -354,6 +372,7 @@ class AddressSync {
         if (addr == null) continue;
         final out = await renderStamped(
           mirror: e.mirrored,
+          landscape: e.landscape,
           rawPath: e.rawPath!,
           outPath: e.masterPath,
           data: StampData(
@@ -363,6 +382,8 @@ class AddressSync {
             lng: e.lng,
             accuracy: e.accuracy,
             address: addr,
+            showBrand: e.stampBrand,
+            showName: e.stampName,
           ),
         );
         var updated = e.copyWith(address: addr, masterPath: out, clearRaw: true);

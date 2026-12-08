@@ -30,6 +30,21 @@ class MainActivity : FlutterActivity() {
                     if (paths.isNotEmpty()) MediaScannerConnection.scanFile(this, paths.toTypedArray(), null, null)
                     result.success(null)
                 }
+                "readExif" -> {
+                    val path = call.argument<String>("path")
+                    if (path == null) {
+                        result.error("EXIF", "Missing path", null)
+                    } else {
+                        Thread {
+                            try {
+                                val data = readExif(path)
+                                runOnUiThread { result.success(data) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.success(emptyMap<String, Any?>()) }
+                            }
+                        }.start()
+                    }
+                }
                 "saveJpeg" -> {
                     // Runs off the UI thread: encoding a full frame takes a moment.
                     Thread {
@@ -79,6 +94,22 @@ class MainActivity : FlutterActivity() {
         }
         exif.setAttribute(ExifInterface.TAG_SOFTWARE, "Lapor Yuk")
         exif.saveAttributes()
+    }
+
+    private fun readExif(path: String): Map<String, Any?> {
+        val exif = ExifInterface(path)
+        val latLong = FloatArray(2)
+        val hasLoc = exif.getLatLong(latLong)
+        val dt = exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)
+            ?: exif.getAttribute("DateTimeDigitized")
+            ?: exif.getAttribute(ExifInterface.TAG_DATETIME)
+        val acc = exif.getAttributeDouble("GPSHPositioningError", Double.NaN)
+        return mapOf(
+            "lat" to if (hasLoc) latLong[0].toDouble() else null,
+            "lng" to if (hasLoc) latLong[1].toDouble() else null,
+            "accuracy" to if (acc.isNaN() || acc <= 0) null else acc,
+            "dateTime" to dt,
+        )
     }
 
     /** Decimal degrees -> EXIF rational "d/1,m/1,s/10000". */

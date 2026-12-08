@@ -249,6 +249,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with WidgetsBin
           const SizedBox(height: 24),
           // Hidden until GOOGLE_WEB_CLIENT_ID is set in env.json.
           if (Env.googleReady) ...[const SectionLabel('Google Drive'), const _GoogleCard(), const SizedBox(height: 24)],
+          const SectionLabel('Timestamp kamera'),
+          AppCard(
+            child: Column(
+              children: [
+                _SwitchRow(
+                  icon: Icons.verified_outlined,
+                  title: 'Tulisan "Lapor Yuk"',
+                  subtitle: 'Tampilkan label aplikasi di pojok timestamp',
+                  value: s.stampShowBrand,
+                  onChanged: (v) => ref.read(settingsProvider.notifier).setStamp(showBrand: v),
+                ),
+                Divider(height: 22, color: c.line),
+                _SwitchRow(
+                  icon: Icons.person_outline_rounded,
+                  title: 'Nama pengguna',
+                  subtitle: p.name.trim().isEmpty ? 'Nama belum diisi di profil' : 'Tampilkan "${p.name.trim()}" pada foto',
+                  value: s.stampShowName,
+                  onChanged: (v) => ref.read(settingsProvider.notifier).setStamp(showName: v),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
           const SectionLabel('Pengingat'),
           AppCard(
             child: Column(
@@ -444,7 +467,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> with WidgetsBin
               children: [
                 const LogoTile(size: 40),
                 const SizedBox(height: 8),
-                Text('Lapor Yuk · v1.7', style: context.t.labelLarge),
+                Text('Lapor Yuk · v1.8', style: context.t.labelLarge),
                 Text('Bekerja penuh tanpa internet', style: context.t.bodySmall),
               ],
             ),
@@ -621,6 +644,48 @@ class _GoogleCardState extends ConsumerState<_GoogleCard> {
             ),
         ],
       ),
+    );
+  }
+}
+
+class _SwitchRow extends StatelessWidget {
+  const _SwitchRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return Row(
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(color: c.primarySoft, borderRadius: BorderRadius.circular(12)),
+          child: Icon(icon, color: c.primary, size: 21),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(title, style: context.t.titleSmall),
+              Text(subtitle, style: context.t.bodySmall),
+            ],
+          ),
+        ),
+        Switch.adaptive(value: value, activeTrackColor: c.brand, onChanged: onChanged),
+      ],
     );
   }
 }
