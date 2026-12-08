@@ -1,9 +1,10 @@
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:image_picker/image_picker.dart';
 import 'package:path/path.dart' as p;
 import 'package:permission_handler/permission_handler.dart';
 
@@ -38,49 +39,58 @@ class _ImportItem {
   bool get hasGps => lat != null && lng != null;
 }
 
-/// Picks photos from the phone gallery, reads camera EXIF metadata (capture
-/// time & GPS coordinates), lets the user review/adjust stamp options, and
-/// produces stamped [Evidence] items (or raw images if [allowRaw] is true).
+/// Picks photos from the phone's camera roll (reading unredacted original
+/// bytes via MediaStore/DocumentsUI so GPS EXIF stays intact), reads EXIF
+/// metadata (capture time & GPS coordinates), lets the user review/adjust
+/// stamp options, and produces stamped [Evidence] items.
 Future<List<Evidence>?> importPhotosWithStamp(
   BuildContext context,
   WidgetRef ref, {
   bool allowRaw = false,
   bool saveToLoose = false,
 }) async {
-  try {
-    await Permission.accessMediaLocation.request();
-  } catch (_) {}
-
-  final picked = await ImagePicker().pickMultiImage();
-  if (picked.isEmpty || !context.mounted) return null;
-
   final storage = ref.read(repoProvider).storage;
-  final items = <_ImportItem>[];
-  for (final x in picked) {
-    final ext = p.extension(x.path).replaceFirst('.', '').toLowerCase();
-    final raw = storage.newStagingPath(ext.isEmpty ? 'jpg' : ext);
-    await x.saveTo(raw);
-    final exif = await Native.readExif(raw);
-    final fileTime = parseFilenameDateTime(x.name);
-    final capturedAt = exif.dateTime ?? fileTime ?? DateTime.now();
-    final source = exif.dateTime != null
-        ? 'EXIF kamera'
-        : fileTime != null
-        ? 'Nama berkas'
-        : 'Waktu impor';
-    items.add(
-      _ImportItem(
-        name: x.name,
-        rawPath: raw,
-        capturedAt: capturedAt,
-        timeSource: source,
-        lat: exif.lat,
-        lng: exif.lng,
-        accuracy: exif.accuracy,
-      ),
-    );
+
+  final hasAllFiles = await storage.hasPublicAccess();
+  if (!hasAllFiles) {
+    try {
+      await Permission.photos.request();
+      await Permission.accessMediaLocation.request();
+    } catch (_) {}
+  } else {
+    try {
+      await Permission.accessMediaLocation.request();
+    } catch (_) {}
   }
-  if (!context.mounted) {
+
+  final items = <_ImportItem>[];
+  final devicePhotos = await Native.listDevicePhotos(limit: 120);
+  if (!context.mounted) return null;
+
+  if (devicePhotos.isNotEmpty) {
+    final choice = await showModalBottomSheet<_PickerChoice>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _DevicePhotosSheet(photos: devicePhotos),
+    );
+    if (choice == null || !context.mounted) return null;
+
+    if (choice.useFiles) {
+      if (!await _pickViaDocuments(storage, items)) return null;
+    } else {
+      for (final dp in choice.selected) {
+        final ext = p.extension(dp.name).replaceFirst('.', '').toLowerCase();
+        final raw = storage.newStagingPath(ext.isEmpty ? 'jpg' : ext);
+        await Native.copyOriginalPhoto(id: dp.id, path: dp.path, destPath: raw);
+        items.add(await _buildImportItem(rawPath: raw, name: dp.name, mediaStoreTime: dp.dateTime));
+      }
+    }
+  } else {
+    if (!await _pickViaDocuments(storage, items)) return null;
+  }
+
+  if (items.isEmpty || !context.mounted) {
     await storage.deleteAll(items.map((e) => e.rawPath));
     return null;
   }
@@ -95,6 +105,223 @@ Future<List<Evidence>?> importPhotosWithStamp(
     await storage.deleteAll(items.map((e) => e.rawPath));
   }
   return res;
+}
+
+Future<bool> _pickViaDocuments(StorageService storage, List<_ImportItem> items) async {
+  final files = await FilePicker.pickFiles(
+    type: FileType.custom,
+    allowedExtensions: const ['jpg', 'jpeg', 'png', 'heic', 'webp'],
+  );
+  if (files.isEmpty) return false;
+  for (final f in files) {
+    final ext = p.extension(f.name).replaceFirst('.', '').toLowerCase();
+    final raw = storage.newStagingPath(ext.isEmpty ? 'jpg' : ext);
+    await f.xFile.saveTo(raw);
+    items.add(await _buildImportItem(rawPath: raw, name: f.name));
+  }
+  return true;
+}
+
+Future<_ImportItem> _buildImportItem({
+  required String rawPath,
+  required String name,
+  DateTime? mediaStoreTime,
+}) async {
+  final exif = await Native.readExif(rawPath);
+  final fileTime = parseFilenameDateTime(name);
+  final capturedAt = exif.dateTime ?? fileTime ?? mediaStoreTime ?? DateTime.now();
+  final source = exif.dateTime != null
+      ? 'EXIF kamera'
+      : fileTime != null
+      ? 'Nama berkas'
+      : mediaStoreTime != null
+      ? 'Galeri HP'
+      : 'Waktu impor';
+  return _ImportItem(
+    name: name,
+    rawPath: rawPath,
+    capturedAt: capturedAt,
+    timeSource: source,
+    lat: exif.lat,
+    lng: exif.lng,
+    accuracy: exif.accuracy,
+  );
+}
+
+class _PickerChoice {
+  const _PickerChoice({this.selected = const [], this.useFiles = false});
+  final List<DevicePhoto> selected;
+  final bool useFiles;
+}
+
+class _DevicePhotosSheet extends StatefulWidget {
+  const _DevicePhotosSheet({required this.photos});
+  final List<DevicePhoto> photos;
+
+  @override
+  State<_DevicePhotosSheet> createState() => _DevicePhotosSheetState();
+}
+
+class _DevicePhotosSheetState extends State<_DevicePhotosSheet> {
+  final _selectedIds = <int>[];
+  final _thumbFutures = <int, Future<Uint8List?>>{};
+
+  Future<Uint8List?> _thumbOf(int id) => _thumbFutures.putIfAbsent(id, () => Native.getDevicePhotoThumb(id));
+
+  void _toggle(int id) {
+    setState(() {
+      if (_selectedIds.contains(id)) {
+        _selectedIds.remove(id);
+      } else {
+        _selectedIds.add(id);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.c;
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * .82),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Pilih foto dari HP', style: context.t.headlineSmall),
+                        Text('Foto terbaru kamera beserta data lokasi aslinya.', style: context.t.bodySmall),
+                      ],
+                    ),
+                  ),
+                  AppButton(
+                    label: 'Berkas',
+                    icon: Icons.folder_open_rounded,
+                    style: BtnStyle.tonal,
+                    onTap: () => Navigator.pop(context, const _PickerChoice(useFiles: true)),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Flexible(
+                child: GridView.builder(
+                  shrinkWrap: true,
+                  itemCount: widget.photos.length,
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 1,
+                  ),
+                  itemBuilder: (_, i) {
+                    final dp = widget.photos[i];
+                    final selIndex = _selectedIds.indexOf(dp.id);
+                    final isSel = selIndex >= 0;
+                    final dt = dp.dateTime;
+                    return Pressable(
+                      onTap: () => _toggle(dp.id),
+                      scale: .94,
+                      child: AnimatedContainer(
+                        duration: Motion.fast,
+                        padding: EdgeInsets.all(isSel ? 3 : 0),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: isSel ? c.brand : Colors.transparent, width: 2.5),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(11),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              FutureBuilder<Uint8List?>(
+                                future: _thumbOf(dp.id),
+                                builder: (_, snap) {
+                                  final bytes = snap.data;
+                                  if (bytes == null) {
+                                    return ColoredBox(color: c.surface2);
+                                  }
+                                  return Image.memory(bytes, fit: BoxFit.cover, gaplessPlayback: true);
+                                },
+                              ),
+                              if (dt != null)
+                                Positioned(
+                                  left: 5,
+                                  bottom: 5,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black54,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: Text(
+                                      fmtTime(dt),
+                                      style: const TextStyle(
+                                        fontFamily: kFont,
+                                        color: Colors.white,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              Positioned(
+                                right: 6,
+                                top: 6,
+                                child: AnimatedScale(
+                                  scale: isSel ? 1 : 0,
+                                  duration: Motion.fast,
+                                  child: Container(
+                                    width: 22,
+                                    height: 22,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(color: c.brand, shape: BoxShape.circle),
+                                    child: Text(
+                                      '${selIndex + 1}',
+                                      style: TextStyle(
+                                        fontFamily: kFont,
+                                        color: c.onBrand,
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 14),
+              AppButton(
+                label: _selectedIds.isEmpty ? 'Pilih foto' : 'Lanjutkan (${_selectedIds.length} foto)',
+                expand: true,
+                onTap: _selectedIds.isEmpty
+                    ? null
+                    : () {
+                        final byId = {for (final p in widget.photos) p.id: p};
+                        Navigator.pop(
+                          context,
+                          _PickerChoice(selected: [for (final id in _selectedIds) ?byId[id]]),
+                        );
+                      },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class _ImportStampSheet extends ConsumerStatefulWidget {
@@ -161,6 +388,7 @@ class _ImportStampSheetState extends ConsumerState<_ImportStampSheet> {
 
     final addrCache = <String, String?>{};
     final outList = <Evidence>[];
+    var anyPending = false;
     try {
       for (final item in widget.items) {
         final lat = item.lat ?? fallbackPos?.latitude;
@@ -194,6 +422,7 @@ class _ImportStampSheetState extends ConsumerState<_ImportStampSheet> {
           onOriented: (l) => isLandscape = l,
         );
         final keepRaw = address == null && lat != null;
+        if (keepRaw) anyPending = true;
         if (!keepRaw) await storage.deleteAll([item.rawPath]);
 
         final t = item.capturedAt;
@@ -220,6 +449,7 @@ class _ImportStampSheetState extends ConsumerState<_ImportStampSheet> {
       }
       if (widget.saveToLoose) {
         ref.invalidate(looseProvider);
+        if (anyPending) ref.read(addressSyncProvider).run();
       }
       if (mounted) Navigator.pop(context, outList);
     } catch (e) {

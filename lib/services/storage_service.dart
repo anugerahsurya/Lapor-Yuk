@@ -65,6 +65,48 @@ abstract final class Native {
       return null;
     }
   }
+
+  static Future<List<DevicePhoto>> listDevicePhotos({int limit = 120, int offset = 0}) async {
+    try {
+      final rows = await _ch.invokeListMethod<Map<dynamic, dynamic>>('listDevicePhotos', {
+        'limit': limit,
+        'offset': offset,
+      });
+      if (rows == null) return const [];
+      return [
+        for (final r in rows)
+          DevicePhoto(
+            id: (r['id'] as num).toInt(),
+            name: r['name'] as String? ?? 'Foto.jpg',
+            dateMillis: (r['dateMillis'] as num?)?.toInt() ?? 0,
+            path: r['path'] as String?,
+          ),
+      ];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  static Future<Uint8List?> getDevicePhotoThumb(int id) async {
+    try {
+      return await _ch.invokeMethod<Uint8List>('getDevicePhotoThumb', {'id': id});
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> copyOriginalPhoto({required int id, String? path, required String destPath}) =>
+      _ch.invokeMethod('copyOriginalPhoto', {'id': id, 'path': path, 'destPath': destPath});
+}
+
+class DevicePhoto {
+  const DevicePhoto({required this.id, required this.name, required this.dateMillis, this.path});
+  final int id;
+  final String name;
+  final int dateMillis;
+  final String? path;
+
+  DateTime? get dateTime => dateMillis > 0 ? DateTime.fromMillisecondsSinceEpoch(dateMillis) : null;
 }
 
 class ExifMeta {

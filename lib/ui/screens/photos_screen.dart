@@ -55,7 +55,9 @@ class PhotosScreen extends ConsumerWidget {
                         Text('${fmtFullDate(e.capturedAt)} · ${fmtTime(e.capturedAt)}', style: ctx.t.titleSmall),
                         const SizedBox(height: 2),
                         Text(
-                          a != null ? a.title : (e.address ?? 'Alamat menunggu sinyal'),
+                          a != null
+                              ? a.title
+                              : (e.address ?? (e.lat == null ? 'Lokasi tidak tercatat di foto' : 'Alamat menunggu sinyal')),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: ctx.t.bodySmall,

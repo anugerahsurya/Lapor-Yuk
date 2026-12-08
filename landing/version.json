@@ -1,6 +1,6 @@
 {
-  "versionCode": 2011,
-  "versionName": "1.8.1",
+  "versionCode": 2012,
+  "versionName": "1.8.2",
   "url": "https://github.com/anugerahsurya/Lapor-Yuk/raw/main/landing/download/LaporYuk.apk",
-  "notes": "Perbaikan pengambilan alamat otomatis dari GPS foto kamera & impor foto ber-timemark."
+  "notes": "Impor foto langsung dari galeri asli perangkat agar data lokasi GPS kamera tidak terhapus oleh Photo Picker Android."
 }
