@@ -17,6 +17,7 @@ import '../services/drive_sync.dart';
 import '../services/google_account.dart';
 import '../services/update_service.dart';
 import '../services/location_service.dart';
+import '../services/storage_service.dart';
 import '../services/watermark.dart';
 
 /// Overridden in main() once async init is done.
@@ -393,13 +394,17 @@ class AddressSync {
             await File(out).copy(pub);
           } catch (_) {}
         }
+        await Native.scan(e.publicPaths);
         await repo.updateEvidence(updated);
         try {
           await File(e.rawPath!).delete();
         } catch (_) {}
         changed = true;
       }
-      if (changed) await ref.read(activitiesProvider.notifier).reload();
+      if (changed) {
+        await ref.read(activitiesProvider.notifier).reload();
+        ref.invalidate(looseProvider);
+      }
     } finally {
       _running = false;
     }

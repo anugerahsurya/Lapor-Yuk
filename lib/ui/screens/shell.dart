@@ -24,7 +24,7 @@ class Shell extends ConsumerStatefulWidget {
   ConsumerState<Shell> createState() => _ShellState();
 }
 
-class _ShellState extends ConsumerState<Shell> {
+class _ShellState extends ConsumerState<Shell> with WidgetsBindingObserver {
   int _index = 0;
   final _kinerjaTab = ValueNotifier(0);
 
@@ -38,13 +38,22 @@ class _ShellState extends ConsumerState<Shell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     // Kick off the "complete addresses when online" watcher.
     ref.read(addressSyncProvider);
     WidgetsBinding.instance.addPostFrameCallback((_) => _initReminders());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      ref.read(addressSyncProvider).run();
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _kinerjaTab.dispose();
     super.dispose();
   }

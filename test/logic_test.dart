@@ -8,6 +8,7 @@ import 'package:lapor_sur/core/dates.dart';
 import 'package:lapor_sur/core/quotes.dart';
 import 'package:lapor_sur/core/sky.dart';
 import 'package:lapor_sur/data/models.dart';
+import 'package:lapor_sur/services/location_service.dart';
 import 'package:lapor_sur/services/rekap_pdf.dart';
 import 'package:lapor_sur/services/storage_service.dart';
 import 'package:lapor_sur/services/watermark.dart';
@@ -212,6 +213,28 @@ void main() {
       expect(parseFilenameDateTime('PXL_20261208_043045123.jpg'), DateTime(2026, 12, 8, 4, 30, 45));
       expect(parseFilenameDateTime('20261208_140500_001.jpg'), DateTime(2026, 12, 8, 14, 5, 0));
       expect(parseFilenameDateTime('random_photo.jpg'), isNull);
+    });
+
+    test('formats native and Nominatim addresses cleanly', () {
+      expect(
+        formatAddressParts(['Jl. Khatib Sulaiman', '8765+22', 'Alai Parak Kopi', 'Padang Utara', 'padang utara', 'Sumatera Barat']),
+        'Jl. Khatib Sulaiman, Alai Parak Kopi, Padang Utara, Sumatera Barat',
+      );
+      expect(
+        parseNominatimAddress({
+          'address': {
+            'road': 'Jl. Jenderal Sudirman',
+            'suburb': 'Jati',
+            'city_district': 'Padang Timur',
+            'city': 'Kota Padang',
+            'state': 'Sumatera Barat',
+          },
+          'display_name': 'Full Display Name',
+        }),
+        'Jl. Jenderal Sudirman, Jati, Padang Timur, Kota Padang, Sumatera Barat',
+      );
+      expect(parseNominatimAddress({'display_name': 'Padang, Sumatera Barat'}), 'Padang, Sumatera Barat');
+      expect(parseNominatimAddress({}), isNull);
     });
   });
 }

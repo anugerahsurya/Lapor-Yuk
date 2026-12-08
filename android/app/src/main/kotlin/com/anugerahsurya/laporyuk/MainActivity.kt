@@ -1,6 +1,8 @@
 package com.anugerahsurya.laporyuk
 
 import android.graphics.Bitmap
+import android.location.Address
+import android.location.Geocoder
 import android.media.ExifInterface
 import android.media.MediaScannerConnection
 import android.os.Build
@@ -14,6 +16,8 @@ import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -42,6 +46,22 @@ class MainActivity : FlutterActivity() {
                             } catch (e: Exception) {
                                 runOnUiThread { result.success(emptyMap<String, Any?>()) }
                             }
+                        }.start()
+                    }
+                }
+                "reverseGeocode" -> {
+                    val lat = call.argument<Double>("lat")
+                    val lng = call.argument<Double>("lng")
+                    if (lat == null || lng == null) {
+                        result.success(null)
+                    } else {
+                        Thread {
+                            val addr = try {
+                                reverseGeocode(lat, lng)
+                            } catch (_: Exception) {
+                                null
+                            }
+                            runOnUiThread { result.success(addr) }
                         }.start()
                     }
                 }
@@ -110,6 +130,68 @@ class MainActivity : FlutterActivity() {
             "accuracy" to if (acc.isNaN() || acc <= 0) null else acc,
             "dateTime" to dt,
         )
+    }
+
+    private fun reverseGeocode(lat: Double, lng: Double): String? {
+        if (!Geocoder.isPresent()) return null
+        val locales = listOf(Locale("id", "ID"), Locale.getDefault())
+        for (loc in locales) {
+            val list = geocodeOnce(Geocoder(this, loc), lat, lng)
+            val formatted = formatAddresses(list)
+            if (formatted != null) return formatted
+        }
+        return null
+    }
+
+    @Suppress("DEPRECATION")
+    private fun geocodeOnce(geocoder: Geocoder, lat: Double, lng: Double): List<Address> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val latch = CountDownLatch(1)
+            var out: List<Address> = emptyList()
+            try {
+                geocoder.getFromLocation(lat, lng, 3, object : Geocoder.GeocodeListener {
+                    override fun onGeocode(addresses: MutableList<Address>) {
+                        out = addresses
+                        latch.countDown()
+                    }
+
+                    override fun onError(errorMessage: String?) {
+                        latch.countDown()
+                    }
+                })
+                latch.await(6, TimeUnit.SECONDS)
+            } catch (_: Exception) {}
+            return out
+        }
+        return try {
+            geocoder.getFromLocation(lat, lng, 3) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun formatAddresses(list: List<Address>): String? {
+        if (list.isEmpty()) return null
+        val pm = list.first()
+        val parts = mutableListOf<String>()
+        val candidates = listOf(
+            pm.thoroughfare,
+            pm.subLocality,
+            pm.locality,
+            pm.subAdminArea,
+            pm.adminArea,
+        )
+        for (raw in candidates) {
+            val v = raw?.trim() ?: ""
+            if (v.isEmpty() || v.contains("+")) continue
+            if (parts.any { it.equals(v, ignoreCase = true) }) continue
+            parts.add(v)
+        }
+        if (parts.isEmpty()) {
+            val line = pm.getAddressLine(0)?.trim() ?: ""
+            if (line.isNotEmpty()) return line
+        }
+        return if (parts.isEmpty()) null else parts.joinToString(", ")
     }
 
     /** Decimal degrees -> EXIF rational "d/1,m/1,s/10000". */

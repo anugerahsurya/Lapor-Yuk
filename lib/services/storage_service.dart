@@ -57,6 +57,14 @@ abstract final class Native {
       return const ExifMeta();
     }
   }
+
+  static Future<String?> reverseGeocode(double lat, double lng) async {
+    try {
+      return await _ch.invokeMethod<String>('reverseGeocode', {'lat': lat, 'lng': lng});
+    } catch (_) {
+      return null;
+    }
+  }
 }
 
 class ExifMeta {
