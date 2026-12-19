@@ -44,6 +44,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
   int _timerSeconds = 0;
   int? _countdown;
   Timer? _countdownTimer;
+  TimeOfDay? _customTime;
 
   Position? _pos;
   String? _address;
@@ -138,6 +139,27 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     });
   }
 
+  DateTime _effectiveTime(DateTime live) {
+    final ct = _customTime;
+    if (ct == null) return live;
+    return DateTime(live.year, live.month, live.day, ct.hour, ct.minute, live.second);
+  }
+
+  Future<void> _pickTime() async {
+    if (_busy || _countdown != null) return;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: _customTime ?? TimeOfDay.fromDateTime(_now),
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (picked != null && mounted) {
+      setState(() => _customTime = picked);
+    }
+  }
+
   StampData _stamp(DateTime t, AppSettings s) => StampData(
     name: s.profile.name,
     time: t,
@@ -161,15 +183,16 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     try {
       final shot = await cam.takePicture();
       final storage = ref.read(repoProvider).storage;
-      final t = DateTime.now();
+      var t = _effectiveTime(DateTime.now());
       final raw = storage.newStagingPath('jpg');
       await File(shot.path).copy(raw);
       try {
         await File(shot.path).delete();
       } catch (_) {}
-      final data = _stamp(t, ref.read(settingsProvider));
+      final settings = ref.read(settingsProvider);
+      var data = _stamp(t, settings);
       final mirror = cam.description.lensDirection == CameraLensDirection.front;
-      final out = await renderStamped(
+      var out = await renderStamped(
         rawPath: raw,
         outPath: storage.newStagingPath('jpg'),
         data: data,
@@ -177,38 +200,66 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
         landscape: isLandscape,
       );
       final keepRaw = data.address == null && data.lat != null;
-      if (!keepRaw) await File(raw).delete();
-      final ev = Evidence(
-        kind: EvidenceKind.camera,
-        name: 'Foto ${t.hour.toString().padLeft(2, '0')}.${t.minute.toString().padLeft(2, '0')}',
-        masterPath: out,
-        rawPath: keepRaw ? raw : null,
-        lat: data.lat,
-        lng: data.lng,
-        accuracy: data.accuracy,
-        address: data.address,
-        author: data.name,
-        mirrored: mirror,
-        stampBrand: data.showBrand,
-        stampName: data.showName,
-        landscape: isLandscape,
-        capturedAt: t,
+      if (!mounted) {
+        if (!keepRaw) await File(raw).delete();
+        return;
+      }
+      final ok = await Navigator.of(context).push<bool>(
+        softRoute(
+          _Review(
+            path: out,
+            time: t,
+            quick: widget.quick,
+            onRetakeTime: (newTime) async {
+              final nextData = _stamp(newTime, settings);
+              final nextOut = await renderStamped(
+                rawPath: raw,
+                outPath: storage.newStagingPath('jpg'),
+                data: nextData,
+                mirror: mirror,
+                landscape: isLandscape,
+              );
+              await storage.deleteAll([out]);
+              out = nextOut;
+              t = newTime;
+              data = nextData;
+              return nextOut;
+            },
+          ),
+        ),
       );
-      if (!mounted) return;
-      final ok = await Navigator.of(context).push<bool>(softRoute(_Review(path: out, quick: widget.quick)));
-      if (ok == true && widget.quick) {
-        final saved = await ref.read(repoProvider).saveLoose(ev);
-        ref.invalidate(looseProvider);
-        if (!mounted) return;
-        setState(() {
-          _saved++;
-          _lastShot = saved.masterPath;
-        });
-        toast(context, 'Tersimpan di Foto tersimpan & folder Lapor Yuk');
-      } else if (ok == true) {
-        if (mounted) Navigator.pop(context, ev);
+      if (ok == true) {
+        if (!keepRaw) await File(raw).delete();
+        final ev = Evidence(
+          kind: EvidenceKind.camera,
+          name: 'Foto ${t.hour.toString().padLeft(2, '0')}.${t.minute.toString().padLeft(2, '0')}',
+          masterPath: out,
+          rawPath: keepRaw ? raw : null,
+          lat: data.lat,
+          lng: data.lng,
+          accuracy: data.accuracy,
+          address: data.address,
+          author: data.name,
+          mirrored: mirror,
+          stampBrand: data.showBrand,
+          stampName: data.showName,
+          landscape: isLandscape,
+          capturedAt: t,
+        );
+        if (widget.quick) {
+          final saved = await ref.read(repoProvider).saveLoose(ev);
+          ref.invalidate(looseProvider);
+          if (!mounted) return;
+          setState(() {
+            _saved++;
+            _lastShot = saved.masterPath;
+          });
+          toast(context, 'Tersimpan di Foto tersimpan & folder Lapor Yuk');
+        } else {
+          if (mounted) Navigator.pop(context, ev);
+        }
       } else {
-        await ref.read(repoProvider).storage.deleteAll([out, ev.rawPath]);
+        await storage.deleteAll([out, raw]);
       }
     } catch (e) {
       if (mounted) toast(context, 'Gagal mengambil foto: $e', icon: Icons.error_outline_rounded);
@@ -376,6 +427,21 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
           active: _timerSeconds > 0,
           onTap: _countdown != null ? _cancelCountdown : _cycleTimer,
         ),
+        _StampChip(
+          icon: Icons.schedule_rounded,
+          label: _customTime == null
+              ? 'Jam'
+              : '${_customTime!.hour.toString().padLeft(2, '0')}.${_customTime!.minute.toString().padLeft(2, '0')}',
+          active: _customTime != null,
+          onTap: _pickTime,
+        ),
+        if (_customTime != null)
+          _StampChip(
+            icon: Icons.refresh_rounded,
+            label: 'Auto',
+            active: false,
+            onTap: () => setState(() => _customTime = null),
+          ),
         if (!uiLandscape)
           _StampChip(
             icon: _landscapeFrame ? Icons.crop_landscape_rounded : Icons.crop_portrait_rounded,
@@ -424,7 +490,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
                 child: SizedBox(width: 300 * previewAspect, height: 300, child: CameraPreview(cam)),
               ),
               // Live stamp – same painter as the saved photo.
-              CustomPaint(painter: _StampPainter(_stamp(_now, s))),
+              CustomPaint(painter: _StampPainter(_stamp(_effectiveTime(_now), s))),
               if (_countdown != null)
                 IgnorePointer(
                   child: Center(
@@ -727,22 +793,106 @@ class _LocPill extends StatelessWidget {
   }
 }
 
-class _Review extends StatelessWidget {
-  const _Review({required this.path, this.quick = false});
+class _Review extends StatefulWidget {
+  const _Review({required this.path, required this.time, required this.onRetakeTime, this.quick = false});
   final String path;
+  final DateTime time;
+  final Future<String> Function(DateTime) onRetakeTime;
   final bool quick;
+
+  @override
+  State<_Review> createState() => _ReviewState();
+}
+
+class _ReviewState extends State<_Review> {
+  late String _path = widget.path;
+  late DateTime _time = widget.time;
+  bool _updating = false;
+
+  Future<void> _editTime() async {
+    if (_updating) return;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(_time),
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final nextTime = DateTime(_time.year, _time.month, _time.day, picked.hour, picked.minute, _time.second);
+    setState(() => _updating = true);
+    try {
+      final nextPath = await widget.onRetakeTime(nextTime);
+      if (!mounted) return;
+      setState(() {
+        _path = nextPath;
+        _time = nextTime;
+      });
+    } finally {
+      if (mounted) setState(() => _updating = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final uiLandscape = MediaQuery.orientationOf(context) == Orientation.landscape;
     final btnHeight = uiLandscape ? 44.0 : 52.0;
+    final timeLabel = '${_time.hour.toString().padLeft(2, '0')}.${_time.minute.toString().padLeft(2, '0')}';
     return Scaffold(
       backgroundColor: Colors.black,
       body: SafeArea(
         child: Column(
           children: [
             Expanded(
-              child: InteractiveViewer(child: Center(child: Image.file(File(path)))),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  InteractiveViewer(
+                    child: Center(child: Image.file(File(_path), key: ValueKey(_path))),
+                  ),
+                  Positioned(
+                    top: 12,
+                    right: 16,
+                    child: Pressable(
+                      onTap: _updating ? null : _editTime,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                        decoration: BoxDecoration(
+                          color: Colors.black.withValues(alpha: .6),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: Colors.white24),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_updating)
+                              const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                              )
+                            else
+                              const Icon(Icons.schedule_rounded, size: 15, color: Color(0xFFF2B35A)),
+                            const SizedBox(width: 6),
+                            Text(
+                              'Jam $timeLabel',
+                              style: const TextStyle(
+                                fontFamily: kFont,
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            const Icon(Icons.edit_rounded, size: 13, color: Colors.white70),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
             Padding(
               padding: EdgeInsets.fromLTRB(20, uiLandscape ? 8 : 12, 20, uiLandscape ? 10 : 16),
@@ -750,7 +900,7 @@ class _Review extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Pressable(
-                      onTap: () => Navigator.pop(context, false),
+                      onTap: _updating ? null : () => Navigator.pop(context, false),
                       child: Container(
                         height: btnHeight,
                         alignment: Alignment.center,
@@ -768,7 +918,7 @@ class _Review extends StatelessWidget {
                   const SizedBox(width: 12),
                   Expanded(
                     child: Pressable(
-                      onTap: () => Navigator.pop(context, true),
+                      onTap: _updating ? null : () => Navigator.pop(context, true),
                       child: Container(
                         height: btnHeight,
                         alignment: Alignment.center,
@@ -777,7 +927,7 @@ class _Review extends StatelessWidget {
                           borderRadius: BorderRadius.circular(16),
                         ),
                         child: Text(
-                          quick ? 'Simpan foto' : 'Gunakan foto',
+                          widget.quick ? 'Simpan foto' : 'Gunakan foto',
                           style: const TextStyle(fontFamily: kFont, color: Colors.white, fontWeight: FontWeight.w800),
                         ),
                       ),

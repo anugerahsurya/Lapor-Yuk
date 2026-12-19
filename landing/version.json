@@ -1,6 +1,6 @@
 {
-  "versionCode": 2013,
-  "versionName": "1.8.3",
+  "versionCode": 2014,
+  "versionName": "1.8.4",
   "url": "https://github.com/anugerahsurya/Lapor-Yuk/raw/main/landing/download/LaporYuk.apk",
-  "notes": "Timer kamera (3s/5s/10s), watermark landscape vertikal, dan tombol Lewati di opening screen."
+  "notes": "Tambah fitur edit jam di kamera dan pratinjau hasil foto."
 }
