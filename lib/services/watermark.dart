@@ -67,96 +67,10 @@ void paintStamp(Canvas canvas, Size size, StampData d) {
       ? null
       : '${fmtCoord(d.lat!, d.lng!)}${d.accuracy != null ? '   ±${d.accuracy!.round()} m' : ''}';
 
-  if (isLandscape) {
-    final lu = u * 0.85;
-    final margin = 10 * lu;
-    final pad = 10 * lu;
-    final innerW = size.width - margin * 2 - pad * 2;
-    final time = tp(fmtTime(d.time), 26 * lu, FontWeight.w800, maxW: innerW, ls: -0.4 * lu);
-    final dayP = tp(fmtDay(d.time), 8.5 * lu, FontWeight.w700, maxW: innerW, color: _accent);
-    final dateP = tp(fmtDate(d.time), 8.5 * lu, FontWeight.w600, maxW: innerW);
-    final dateColW = math.max(dayP.width, dateP.width);
-    final leftW = 3 * lu + 7 * lu + time.width + 8 * lu + 0.8 * lu + 7 * lu + dateColW;
-    final sepGap = 11 * lu;
-    final rightMaxW = innerW - leftW - sepGap * 2 - 0.8 * lu;
-
-    if (rightMaxW >= 110 * lu) {
-      final leftH = math.max(time.height, dayP.height + dateP.height);
-      final brand = d.showBrand
-          ? tp('LAPOR YUK', 6 * lu, FontWeight.w800, maxW: rightMaxW, color: soft.withValues(alpha: .7), ls: 1.1 * lu)
-          : null;
-      final nameMaxW = brand == null ? rightMaxW : math.max(40 * lu, rightMaxW - brand.width - 8 * lu);
-      final nameP = hasName ? tp(d.name.trim(), 10.5 * lu, FontWeight.w700, maxW: nameMaxW, lines: 1) : null;
-      final addrP = tp(addrText, 8.2 * lu, FontWeight.w500, maxW: rightMaxW, color: addrColor, lines: 2);
-      final coordP = coordText == null
-          ? null
-          : tp(coordText, 7.8 * lu, FontWeight.w600, maxW: math.max(40 * lu, rightMaxW - 10 * lu), color: soft, lines: 1);
-
-      final rightTopOffset = !hasName && brand != null ? brand.height + 2 * lu : 0.0;
-      final firstRowH = nameP != null
-          ? math.max(nameP.height, brand?.height ?? 0) + 2 * lu
-          : rightTopOffset;
-      final rightH = firstRowH + addrP.height + (coordP == null ? 0 : 3 * lu + coordP.height);
-      final contentH = math.max(leftH, rightH);
-      final panelH = contentH + pad * 2;
-      final panel = RRect.fromRectAndRadius(
-        Rect.fromLTWH(margin, size.height - margin - panelH, size.width - margin * 2, panelH),
-        Radius.circular(10 * lu),
-      );
-
-      _paintPanel(canvas, size, panel, lu);
-
-      // Left column: accent bar + time + vertical divider + day/date.
-      final leftTop = panel.top + pad + (contentH - leftH) / 2;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(Rect.fromLTWH(panel.left + pad, leftTop, 3 * lu, leftH), Radius.circular(2 * lu)),
-        Paint()..color = _accent,
-      );
-      final tx = panel.left + pad + 10 * lu;
-      time.paint(canvas, Offset(tx, leftTop + (leftH - time.height) / 2));
-      final dx = tx + time.width + 8 * lu;
-      canvas.drawRect(
-        Rect.fromLTWH(dx, leftTop + 4 * lu, .8 * lu, math.max(0, leftH - 8 * lu)),
-        Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: .3),
-      );
-      final stackH = dayP.height + dateP.height;
-      final dateTop = leftTop + (leftH - stackH) / 2;
-      dayP.paint(canvas, Offset(dx + 7 * lu, dateTop));
-      dateP.paint(canvas, Offset(dx + 7 * lu, dateTop + dayP.height));
-
-      // Column divider.
-      final colSepX = panel.left + pad + leftW + sepGap;
-      canvas.drawRect(
-        Rect.fromLTWH(colSepX, panel.top + pad + 2 * lu, .8 * lu, math.max(0, contentH - 4 * lu)),
-        Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: .16),
-      );
-
-      // Right column: optional brand, optional name, address, coords.
-      final rx = colSepX + .8 * lu + sepGap;
-      var ry = panel.top + pad + (contentH - rightH) / 2;
-      if (brand != null) {
-        brand.paint(canvas, Offset(panel.right - pad - brand.width, panel.top + pad));
-      }
-      if (nameP != null) {
-        nameP.paint(canvas, Offset(rx, ry));
-        ry += firstRowH;
-      } else if (brand != null) {
-        ry = panel.top + pad + rightTopOffset;
-      }
-      addrP.paint(canvas, Offset(rx, ry));
-      ry += addrP.height;
-      if (coordP != null) {
-        ry += 3 * lu;
-        _pin(canvas, Offset(rx + 3.5 * lu, ry + coordP.height / 2), 3.4 * lu);
-        coordP.paint(canvas, Offset(rx + 10 * lu, ry));
-      }
-      return;
-    }
-  }
-
-  final margin = 12 * u;
-  final pad = 12 * u;
-  final maxW = size.width - margin * 2 - pad * 2 - 4 * u;
+  final margin = (isLandscape ? 10 : 12) * u;
+  final pad = (isLandscape ? 10 : 12) * u;
+  final panelW = isLandscape ? math.min(size.width - margin * 2, 240 * u) : size.width - margin * 2;
+  final maxW = panelW - pad * 2 - 4 * u;
 
   final time = tp(fmtTime(d.time), 30 * u, FontWeight.w800, maxW: maxW, ls: -0.5 * u);
   final dayP = tp(fmtDay(d.time), 9.5 * u, FontWeight.w700, maxW: maxW, color: _accent);
@@ -173,7 +87,7 @@ void paintStamp(Canvas canvas, Size size, StampData d) {
   final contentH = headerH + gap + nameH + addrP.height + (coordP == null ? 0 : 3 * u + coordP.height);
   final panelH = contentH + pad * 2;
   final panel = RRect.fromRectAndRadius(
-    Rect.fromLTWH(margin, size.height - margin - panelH, size.width - margin * 2, panelH),
+    Rect.fromLTWH(margin, size.height - margin - panelH, panelW, panelH),
     Radius.circular(10 * u),
   );
 

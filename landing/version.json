@@ -1,6 +1,6 @@
 {
-  "versionCode": 2012,
-  "versionName": "1.8.2",
+  "versionCode": 2013,
+  "versionName": "1.8.3",
   "url": "https://github.com/anugerahsurya/Lapor-Yuk/raw/main/landing/download/LaporYuk.apk",
-  "notes": "Impor foto langsung dari galeri asli perangkat agar data lokasi GPS kamera tidak terhapus oleh Photo Picker Android."
+  "notes": "Timer kamera (3s/5s/10s), watermark landscape vertikal, dan tombol Lewati di opening screen."
 }

@@ -40,6 +40,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
   int _saved = 0;
   String? _lastShot;
 
+  static const _timerOptions = [0, 3, 5, 10];
+  int _timerSeconds = 0;
+  int? _countdown;
+  Timer? _countdownTimer;
+
   Position? _pos;
   String? _address;
   bool _locDenied = false;
@@ -68,6 +73,7 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _clock?.cancel();
+    _countdownTimer?.cancel();
     _posSub?.cancel();
     _cam?.dispose();
     super.dispose();
@@ -211,6 +217,50 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     }
   }
 
+  void _cycleTimer() {
+    if (_busy || _countdown != null) return;
+    HapticFeedback.selectionClick();
+    final idx = _timerOptions.indexOf(_timerSeconds);
+    setState(() => _timerSeconds = _timerOptions[(idx + 1) % _timerOptions.length]);
+  }
+
+  void _cancelCountdown() {
+    _countdownTimer?.cancel();
+    _countdownTimer = null;
+    if (mounted) setState(() => _countdown = null);
+  }
+
+  void _onShutter(bool isLandscape) {
+    if (_busy) return;
+    if (_countdown != null) {
+      HapticFeedback.lightImpact();
+      _cancelCountdown();
+      return;
+    }
+    if (_timerSeconds == 0) {
+      _shoot(isLandscape);
+      return;
+    }
+    HapticFeedback.selectionClick();
+    setState(() => _countdown = _timerSeconds);
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      final next = (_countdown ?? 1) - 1;
+      if (next <= 0) {
+        t.cancel();
+        _countdownTimer = null;
+        setState(() => _countdown = null);
+        _shoot(isLandscape);
+      } else {
+        HapticFeedback.selectionClick();
+        setState(() => _countdown = next);
+      }
+    });
+  }
+
   void _toggleFlash() {
     final next = switch (_flash) {
       FlashMode.off => FlashMode.auto,
@@ -263,34 +313,43 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
     ),
   );
 
-  Widget _shutterButton(bool isLandscape) => Pressable(
-    onTap: _busy ? null : () => _shoot(isLandscape),
-    scale: .88,
-    haptic: false,
-    child: AnimatedContainer(
-      duration: Motion.base,
-      width: 78,
-      height: 78,
-      padding: const EdgeInsets.all(5),
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: Colors.white, width: 4),
-      ),
+  Widget _shutterButton(bool isLandscape) {
+    final counting = _countdown != null;
+    return Pressable(
+      onTap: _busy ? null : () => _onShutter(isLandscape),
+      scale: .88,
+      haptic: false,
       child: AnimatedContainer(
         duration: Motion.base,
+        width: 78,
+        height: 78,
+        padding: const EdgeInsets.all(5),
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: _busy ? const Color(0xFF2F5FEA) : Colors.white,
+          border: Border.all(color: counting ? const Color(0xFFF2B35A) : Colors.white, width: 4),
         ),
-        child: _busy
-            ? const Padding(
-                padding: EdgeInsets.all(22),
-                child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
-              )
-            : null,
+        child: AnimatedContainer(
+          duration: Motion.base,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: _busy
+                ? const Color(0xFF2F5FEA)
+                : counting
+                ? const Color(0xFFF2B35A)
+                : Colors.white,
+          ),
+          child: _busy
+              ? const Padding(
+                  padding: EdgeInsets.all(22),
+                  child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                )
+              : counting
+              ? const Icon(Icons.close_rounded, color: Colors.black, size: 30)
+              : null,
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _stampChips(AppSettings s, {required bool uiLandscape}) {
     final notifier = ref.read(settingsProvider.notifier);
@@ -310,6 +369,12 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
           label: 'Nama',
           active: s.stampShowName,
           onTap: () => notifier.setStamp(showName: !s.stampShowName),
+        ),
+        _StampChip(
+          icon: _timerSeconds > 0 ? Icons.timer_rounded : Icons.timer_outlined,
+          label: _timerSeconds > 0 ? '${_timerSeconds}s' : 'Timer',
+          active: _timerSeconds > 0,
+          onTap: _countdown != null ? _cancelCountdown : _cycleTimer,
         ),
         if (!uiLandscape)
           _StampChip(
@@ -360,6 +425,53 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
               ),
               // Live stamp – same painter as the saved photo.
               CustomPaint(painter: _StampPainter(_stamp(_now, s))),
+              if (_countdown != null)
+                IgnorePointer(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 112,
+                          height: 112,
+                          alignment: Alignment.center,
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: .55),
+                            shape: BoxShape.circle,
+                            border: Border.all(color: const Color(0xFFF2B35A), width: 2.5),
+                          ),
+                          child: Text(
+                            '$_countdown',
+                            style: const TextStyle(
+                              fontFamily: kFont,
+                              fontSize: 56,
+                              fontWeight: FontWeight.w800,
+                              color: Colors.white,
+                              height: 1,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: .55),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: const Text(
+                            'Ketuk tombol foto untuk batal',
+                            style: TextStyle(
+                              fontFamily: kFont,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               IgnorePointer(
                 child: AnimatedOpacity(
                   opacity: _flashFx ? 1 : 0,
