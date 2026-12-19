@@ -8,6 +8,8 @@ import 'package:open_filex/open_filex.dart';
 import '../../core/dates.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
+import '../../services/storage_service.dart';
+import '../../services/watermark.dart';
 import '../../state/providers.dart';
 import '../sheets/import_stamp_sheet.dart';
 import '../widgets/activity_card.dart';
@@ -25,6 +27,76 @@ class PhotosScreen extends ConsumerWidget {
     final saved = await importPhotosWithStamp(context, ref, saveToLoose: true);
     if (saved != null && saved.isNotEmpty && context.mounted) {
       toast(context, '${saved.length} foto ber-timestamp tersimpan');
+    }
+  }
+
+  Future<void> _editTime(BuildContext context, WidgetRef ref, GalleryPhoto g) async {
+    final e = g.evidence;
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(e.capturedAt),
+      builder: (ctx, child) => MediaQuery(
+        data: MediaQuery.of(ctx).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (picked == null || !context.mounted) return;
+
+    final nextTime = DateTime(
+      e.capturedAt.year,
+      e.capturedAt.month,
+      e.capturedAt.day,
+      picked.hour,
+      picked.minute,
+      e.capturedAt.second,
+    );
+    final repo = ref.read(repoProvider);
+    final s = ref.read(settingsProvider);
+
+    try {
+      if (e.kind == EvidenceKind.camera) {
+        final hasRaw = e.rawPath != null && File(e.rawPath!).existsSync();
+        await renderStamped(
+          rawPath: hasRaw ? e.rawPath! : e.masterPath,
+          outPath: e.masterPath,
+          mirror: hasRaw ? e.mirrored : false,
+          landscape: e.landscape,
+          opaquePanel: !hasRaw,
+          data: StampData(
+            name: e.author ?? s.profile.name,
+            time: nextTime,
+            lat: e.lat,
+            lng: e.lng,
+            accuracy: e.accuracy,
+            address: e.address,
+            showBrand: e.stampBrand,
+            showName: e.stampName,
+          ),
+        );
+        for (final pub in e.publicPaths) {
+          try {
+            await File(e.masterPath).copy(pub);
+          } catch (_) {}
+        }
+        if (e.publicPaths.isNotEmpty) {
+          await Native.scan(e.publicPaths);
+        }
+      }
+      final nextName = e.name.startsWith('Foto ') ? 'Foto ${two(nextTime.hour)}.${two(nextTime.minute)}' : e.name;
+      await repo.updateEvidence(e.copyWith(capturedAt: nextTime, name: nextName));
+      await FileImage(File(e.masterPath)).evict();
+      ref.invalidate(looseProvider);
+      if (g.activity != null) {
+        await ref.read(activitiesProvider.notifier).reload();
+      }
+      if (context.mounted) {
+        Navigator.pop(context);
+        toast(context, 'Jam foto diubah ke ${fmtTime(nextTime)}');
+      }
+    } catch (err) {
+      if (context.mounted) {
+        toast(context, 'Gagal mengubah jam: $err', icon: Icons.error_outline_rounded);
+      }
     }
   }
 
@@ -88,6 +160,14 @@ class PhotosScreen extends ConsumerWidget {
                     Navigator.of(context).push(softRoute(DetailScreen(id: a.id!)));
                   },
                 ),
+              const SizedBox(height: 10),
+              AppButton(
+                label: 'Ubah jam foto',
+                icon: Icons.schedule_rounded,
+                style: BtnStyle.tonal,
+                expand: true,
+                onTap: () => _editTime(ctx, ref, g),
+              ),
               const SizedBox(height: 10),
               Row(
                 children: [

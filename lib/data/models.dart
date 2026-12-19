@@ -64,16 +64,18 @@ class Evidence {
   Evidence copyWith({
     int? id,
     int? activityId,
+    String? name,
     String? masterPath,
     String? rawPath,
     bool clearRaw = false,
     List<String>? publicPaths,
     String? address,
+    DateTime? capturedAt,
   }) => Evidence(
     id: id ?? this.id,
     activityId: activityId ?? this.activityId,
     kind: kind,
-    name: name,
+    name: name ?? this.name,
     masterPath: masterPath ?? this.masterPath,
     rawPath: clearRaw ? null : (rawPath ?? this.rawPath),
     publicPaths: publicPaths ?? this.publicPaths,
@@ -86,7 +88,7 @@ class Evidence {
     stampBrand: stampBrand,
     stampName: stampName,
     landscape: landscape,
-    capturedAt: capturedAt,
+    capturedAt: capturedAt ?? this.capturedAt,
   );
 
   Map<String, Object?> toRow() => {

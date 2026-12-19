@@ -199,9 +199,8 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
         mirror: mirror,
         landscape: isLandscape,
       );
-      final keepRaw = data.address == null && data.lat != null;
       if (!mounted) {
-        if (!keepRaw) await File(raw).delete();
+        await File(raw).delete();
         return;
       }
       final ok = await Navigator.of(context).push<bool>(
@@ -229,12 +228,11 @@ class _CameraScreenState extends ConsumerState<CameraScreen> with WidgetsBinding
         ),
       );
       if (ok == true) {
-        if (!keepRaw) await File(raw).delete();
         final ev = Evidence(
           kind: EvidenceKind.camera,
           name: 'Foto ${t.hour.toString().padLeft(2, '0')}.${t.minute.toString().padLeft(2, '0')}',
           masterPath: out,
-          rawPath: keepRaw ? raw : null,
+          rawPath: raw,
           lat: data.lat,
           lng: data.lng,
           accuracy: data.accuracy,

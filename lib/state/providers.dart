@@ -387,7 +387,7 @@ class AddressSync {
             showName: e.stampName,
           ),
         );
-        var updated = e.copyWith(address: addr, masterPath: out, clearRaw: true);
+        var updated = e.copyWith(address: addr, masterPath: out);
         // Overwrite each public mirror in place.
         for (final pub in e.publicPaths) {
           try {
@@ -396,9 +396,6 @@ class AddressSync {
         }
         await Native.scan(e.publicPaths);
         await repo.updateEvidence(updated);
-        try {
-          await File(e.rawPath!).delete();
-        } catch (_) {}
         changed = true;
       }
       if (changed) {

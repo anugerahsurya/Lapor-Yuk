@@ -421,16 +421,14 @@ class _ImportStampSheetState extends ConsumerState<_ImportStampSheet> {
           data: data,
           onOriented: (l) => isLandscape = l,
         );
-        final keepRaw = address == null && lat != null;
-        if (keepRaw) anyPending = true;
-        if (!keepRaw) await storage.deleteAll([item.rawPath]);
+        if (address == null && lat != null) anyPending = true;
 
         final t = item.capturedAt;
         var ev = Evidence(
           kind: EvidenceKind.camera,
           name: 'Foto ${two(t.hour)}.${two(t.minute)}',
           masterPath: out,
-          rawPath: keepRaw ? item.rawPath : null,
+          rawPath: item.rawPath,
           lat: lat,
           lng: lng,
           accuracy: accuracy,

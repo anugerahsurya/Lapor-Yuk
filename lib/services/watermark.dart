@@ -35,7 +35,7 @@ const _accent = Color(0xFFF2B35A);
 
 /// Paints the timestamp card. Used both for the live camera overlay and for
 /// burning into the final JPEG, so preview == result.
-void paintStamp(Canvas canvas, Size size, StampData d) {
+void paintStamp(Canvas canvas, Size size, StampData d, {bool opaquePanel = false}) {
   final isLandscape = size.width > size.height;
   final u = math.min(size.width, size.height) / 360;
   final hasName = d.showName && d.name.trim().isNotEmpty;
@@ -91,7 +91,7 @@ void paintStamp(Canvas canvas, Size size, StampData d) {
     Radius.circular(10 * u),
   );
 
-  _paintPanel(canvas, size, panel, u);
+  _paintPanel(canvas, size, panel, u, opaque: opaquePanel);
 
   // Accent bar
   canvas.drawRRect(
@@ -131,7 +131,7 @@ void paintStamp(Canvas canvas, Size size, StampData d) {
   }
 }
 
-void _paintPanel(Canvas canvas, Size size, RRect panel, double u) {
+void _paintPanel(Canvas canvas, Size size, RRect panel, double u, {bool opaque = false}) {
   // Soft scrim behind everything so text survives bright photos.
   final scrim = Rect.fromLTWH(0, panel.top - 40 * u, size.width, size.height - panel.top + 40 * u);
   canvas.drawRect(
@@ -142,7 +142,7 @@ void _paintPanel(Canvas canvas, Size size, RRect panel, double u) {
         const Color(0x73000000),
       ]),
   );
-  canvas.drawRRect(panel, Paint()..color = const Color(0xFF0E1117).withValues(alpha: .62));
+  canvas.drawRRect(panel, Paint()..color = const Color(0xFF0E1117).withValues(alpha: opaque ? .94 : .62));
   canvas.drawRRect(
     panel,
     Paint()
@@ -186,6 +186,7 @@ Future<String> renderStamped({
   int maxSide = 2400,
   bool mirror = false,
   bool? landscape,
+  bool opaquePanel = false,
   void Function(bool landscape)? onOriented,
 }) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(await File(rawPath).readAsBytes());
@@ -230,7 +231,7 @@ Future<String> renderStamped({
     Paint()..filterQuality = FilterQuality.high,
   );
   if (mirror) canvas.restore();
-  paintStamp(canvas, Size(w.toDouble(), h.toDouble()), data);
+  paintStamp(canvas, Size(w.toDouble(), h.toDouble()), data, opaquePanel: opaquePanel);
   final out = await rec.endRecording().toImage(w, h);
   src.dispose();
 
