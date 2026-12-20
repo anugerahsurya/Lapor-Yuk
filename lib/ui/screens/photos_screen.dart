@@ -8,6 +8,7 @@ import 'package:open_filex/open_filex.dart';
 import '../../core/dates.dart';
 import '../../core/theme.dart';
 import '../../data/models.dart';
+import '../../data/repository.dart';
 import '../../services/storage_service.dart';
 import '../../services/watermark.dart';
 import '../../state/providers.dart';
@@ -61,7 +62,7 @@ class PhotosScreen extends ConsumerWidget {
           outPath: e.masterPath,
           mirror: hasRaw ? e.mirrored : false,
           landscape: e.landscape,
-          opaquePanel: !hasRaw,
+          replaceExisting: !hasRaw,
           data: StampData(
             name: e.author ?? s.profile.name,
             time: nextTime,
@@ -73,17 +74,29 @@ class PhotosScreen extends ConsumerWidget {
             showName: e.stampName,
           ),
         );
-        for (final pub in e.publicPaths) {
+      }
+      try {
+        await File(e.masterPath).setLastModified(nextTime);
+      } catch (_) {}
+      final nextName = e.name.startsWith('Foto ') ? 'Foto ${two(nextTime.hour)}.${two(nextTime.minute)}' : e.name;
+      var updated = e.copyWith(capturedAt: nextTime, name: nextName);
+      if (e.publicPaths.isNotEmpty) {
+        final a = g.activity;
+        final public = await repo.storage.mirror(
+          master: e.masterPath,
+          fileName: a != null ? publicFileName(updated, a) : looseFileName(updated),
+          months: a != null ? a.months : [DateTime(nextTime.year, nextTime.month)],
+          current: e.publicPaths,
+        );
+        for (final pub in public) {
           try {
-            await File(e.masterPath).copy(pub);
+            await File(pub).setLastModified(nextTime);
           } catch (_) {}
         }
-        if (e.publicPaths.isNotEmpty) {
-          await Native.scan(e.publicPaths);
-        }
+        await Native.scan(public);
+        updated = updated.copyWith(publicPaths: public);
       }
-      final nextName = e.name.startsWith('Foto ') ? 'Foto ${two(nextTime.hour)}.${two(nextTime.minute)}' : e.name;
-      await repo.updateEvidence(e.copyWith(capturedAt: nextTime, name: nextName));
+      await repo.updateEvidence(updated);
       await FileImage(File(e.masterPath)).evict();
       ref.invalidate(looseProvider);
       if (g.activity != null) {

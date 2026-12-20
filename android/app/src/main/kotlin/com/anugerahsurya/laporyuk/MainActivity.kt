@@ -166,9 +166,13 @@ class MainActivity : FlutterActivity() {
             val stamp = SimpleDateFormat("yyyy:MM:dd HH:mm:ss", Locale.US).format(Date(timeMillis))
             exif.setAttribute(ExifInterface.TAG_DATETIME, stamp)
             exif.setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, stamp)
+            exif.setAttribute(ExifInterface.TAG_DATETIME_DIGITIZED, stamp)
         }
         exif.setAttribute(ExifInterface.TAG_SOFTWARE, "Lapor Yuk")
         exif.saveAttributes()
+        if (timeMillis != null) {
+            File(path).setLastModified(timeMillis)
+        }
     }
 
     private fun readExif(path: String): Map<String, Any?> {

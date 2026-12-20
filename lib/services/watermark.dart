@@ -35,7 +35,13 @@ const _accent = Color(0xFFF2B35A);
 
 /// Paints the timestamp card. Used both for the live camera overlay and for
 /// burning into the final JPEG, so preview == result.
-void paintStamp(Canvas canvas, Size size, StampData d, {bool opaquePanel = false}) {
+void paintStamp(
+  Canvas canvas,
+  Size size,
+  StampData d, {
+  ui.Image? replaceSrc,
+  Rect? replaceCrop,
+}) {
   final isLandscape = size.width > size.height;
   final u = math.min(size.width, size.height) / 360;
   final hasName = d.showName && d.name.trim().isNotEmpty;
@@ -91,7 +97,28 @@ void paintStamp(Canvas canvas, Size size, StampData d, {bool opaquePanel = false
     Radius.circular(10 * u),
   );
 
-  _paintPanel(canvas, size, panel, u, opaque: opaquePanel);
+  if (replaceSrc != null && replaceCrop != null) {
+    final sampleTop = math.max(0.0, panel.top - 22 * u);
+    final sampleH = math.max(4.0, panel.top - 4 * u - sampleTop);
+    final sx = replaceCrop.left + (panel.left / size.width) * replaceCrop.width;
+    final sy = replaceCrop.top + (sampleTop / size.height) * replaceCrop.height;
+    final sw = (panel.width / size.width) * replaceCrop.width;
+    final sh = (sampleH / size.height) * replaceCrop.height;
+    final cover = panel.outerRect.inflate(1.5 * u);
+    canvas.save();
+    canvas.clipRRect(RRect.fromRectAndRadius(cover, Radius.circular(10 * u)));
+    canvas.drawImageRect(
+      replaceSrc,
+      Rect.fromLTWH(sx, sy, sw, sh),
+      cover,
+      Paint()
+        ..filterQuality = FilterQuality.medium
+        ..imageFilter = ui.ImageFilter.blur(sigmaX: 10 * u, sigmaY: 10 * u),
+    );
+    canvas.restore();
+  }
+
+  _paintPanel(canvas, size, panel, u, skipScrim: replaceSrc != null);
 
   // Accent bar
   canvas.drawRRect(
@@ -131,18 +158,20 @@ void paintStamp(Canvas canvas, Size size, StampData d, {bool opaquePanel = false
   }
 }
 
-void _paintPanel(Canvas canvas, Size size, RRect panel, double u, {bool opaque = false}) {
-  // Soft scrim behind everything so text survives bright photos.
-  final scrim = Rect.fromLTWH(0, panel.top - 40 * u, size.width, size.height - panel.top + 40 * u);
-  canvas.drawRect(
-    scrim,
-    Paint()
-      ..shader = ui.Gradient.linear(scrim.topCenter, scrim.bottomCenter, [
-        const Color(0x00000000),
-        const Color(0x73000000),
-      ]),
-  );
-  canvas.drawRRect(panel, Paint()..color = const Color(0xFF0E1117).withValues(alpha: opaque ? .94 : .62));
+void _paintPanel(Canvas canvas, Size size, RRect panel, double u, {bool skipScrim = false}) {
+  if (!skipScrim) {
+    // Soft scrim behind everything so text survives bright photos.
+    final scrim = Rect.fromLTWH(0, panel.top - 40 * u, size.width, size.height - panel.top + 40 * u);
+    canvas.drawRect(
+      scrim,
+      Paint()
+        ..shader = ui.Gradient.linear(scrim.topCenter, scrim.bottomCenter, [
+          const Color(0x00000000),
+          const Color(0x73000000),
+        ]),
+    );
+  }
+  canvas.drawRRect(panel, Paint()..color = const Color(0xFF0E1117).withValues(alpha: .62));
   canvas.drawRRect(
     panel,
     Paint()
@@ -186,7 +215,7 @@ Future<String> renderStamped({
   int maxSide = 2400,
   bool mirror = false,
   bool? landscape,
-  bool opaquePanel = false,
+  bool replaceExisting = false,
   void Function(bool landscape)? onOriented,
 }) async {
   final buffer = await ui.ImmutableBuffer.fromUint8List(await File(rawPath).readAsBytes());
@@ -231,7 +260,13 @@ Future<String> renderStamped({
     Paint()..filterQuality = FilterQuality.high,
   );
   if (mirror) canvas.restore();
-  paintStamp(canvas, Size(w.toDouble(), h.toDouble()), data, opaquePanel: opaquePanel);
+  paintStamp(
+    canvas,
+    Size(w.toDouble(), h.toDouble()),
+    data,
+    replaceSrc: replaceExisting ? src : null,
+    replaceCrop: replaceExisting ? crop : null,
+  );
   final out = await rec.endRecording().toImage(w, h);
   src.dispose();
 
